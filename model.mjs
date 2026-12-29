@@ -1,0 +1,315 @@
+export const STATUS = Object.freeze({new:'Neu entdeckt',favorite:'Favorit',viewing:'Besichtigung',rejected:'Ausgeschlossen',unavailable:'Nicht mehr verfügbar'});
+// A property can belong to several searches without changing its ID, its
+// original comparison group or the date it first appeared in the collection.
+export const RESEARCH = Object.freeze({
+  jameel:'Jameel manuell', whirlpool:'Whirlpool', anlagen:'Wohnanlagen & Hotels',
+  luxus:'Luxus', valletta:'Valletta', sophia:'Sophia manuell', malta:'Malta'
+});
+export const SUBLETTING = Object.freeze({
+  tourist:'Kurzzeitvermietung im Inserat',
+  allowed:'Untervermietung laut Inserat erlaubt',
+  negotiable:'Untervermietung nach Absprache',
+  feature:'Untervermietung als Merkmal',
+  unknown:'Untervermietung offen',
+});
+export const SUBLETTING_FILTERS = Object.freeze({known:'Mit Hinweis im Inserat',...SUBLETTING});
+
+export function researchLabel(id) {
+  const match=typeof id==='string' && id.match(/^([a-z]+)-(\d{4}-\d{2}-\d{2})$/);
+  if (!match || !Object.hasOwn(RESEARCH,match[1])) return '';
+  const date=new Date(match[2]+'T00:00:00Z');
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0,10)!==match[2]) return '';
+  return match[2].split('-').reverse().join('.')+' · '+RESEARCH[match[1]];
+}
+export function safeUrl(value, {asset=false}={}) {
+  if(typeof value!=='string'||!value||/[\u0000-\u0020\\]/.test(value)) return '';
+  if(asset && /^assets\/[a-zA-Z0-9_./-]+$/.test(value) && !value.split('/').includes('..')) return value;
+  try { const u=new URL(value); return u.protocol==='https:'&&!u.username&&!u.password ? u.href : ''; } catch { return ''; }
+}
+export function safeGoogleMapsUrl(value) {
+  const safe=safeUrl(value); if(!safe)return '';
+  const u=new URL(safe);
+  return u.origin==='https://www.google.com'&&u.pathname.startsWith('/maps/') ? safe : '';
+}
+export function safeGoogleMapsEmbedUrl(value) {
+  const safe=safeGoogleMapsUrl(value); if(!safe)return '';
+  const u=new URL(safe);
+  return u.pathname==='/maps/embed'&&!!u.searchParams.get('pb') ? safe : '';
+}
+export function validateData(data) {
+  const errors=[]; const ids=new Set(); const comparisonCodes=new Set(); const comparisonLabels=new Map();
+  const check=(test,message)=>{if(!test) errors.push(message);};
+  check(data?.version===1,'version muss 1 sein');
+  if(!Array.isArray(data?.listings)) return [...errors,'listings muss ein Array sein'];
+  for(const [i,l] of data.listings.entries()) {
+    const name=`Eintrag ${i+1}`;
+    if(!l || typeof l!=='object'){errors.push(`${name}: kein Objekt`);continue;}
+    check(typeof l.id==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(l.id),`${name}: ungültige ID`);
+    check(!ids.has(l.id),`${name}: doppelte ID`); ids.add(l.id);
+    if (l.whirlpoolEvidence!==undefined) check(l.whirlpoolEvidence==='listing',name+': ungültiger Whirlpoolnachweis');
+    if (l.research!==undefined) {
+      check(Array.isArray(l.research) && l.research.every(researchLabel) &&
+        new Set(l.research).size===l.research.length,`${name}: ungültige oder doppelte Suchmarkierung`);
+    }
+    if(l.comparison!==undefined){
+      const group=l.comparison;
+      check(group&&typeof group==='object',`${name}: Vergleichsgruppe muss ein Objekt sein`);
+      check(typeof group?.id==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(group.id),`${name}: ungültige Vergleichsgruppen-ID`);
+      check(typeof group?.label==='string'&&!!group.label.trim(),`${name}: Vergleichsname fehlt`);
+      check(typeof group?.code==='string'&&/^[A-Z]{2}-\d{2,}$/.test(group.code),`${name}: ungültige Vergleichskennung`);
+      const code=`${group?.id}:${group?.code}`;
+      check(!comparisonCodes.has(code),`${name}: doppelte Kennung innerhalb der Vergleichsgruppe`); comparisonCodes.add(code);
+      if(comparisonLabels.has(group?.id))check(comparisonLabels.get(group?.id)===group?.label,`${name}: uneinheitlicher Vergleichsname`);
+      else comparisonLabels.set(group?.id,group?.label);
+    }
+    for(const key of ['title','city','country','summary','addedAt','checkedAt']) check(typeof l[key]==='string'&&l[key].trim().length>0,`${name}: ${key} fehlt`);
+    for(const key of ['addedAt','checkedAt']) check(/^\d{4}-\d{2}-\d{2}$/.test(l[key]||'')&&!Number.isNaN(Date.parse(l[key])),`${name}: ungültiges Datum ${key}`);
+    check(Object.hasOwn(STATUS,l.status),`${name}: ungültiger Status`);
+    check(['rent','buy'].includes(l.type),`${name}: type muss rent oder buy sein`);
+    check(!!safeUrl(l.source?.url),`${name}: sichere Quellen-URL erforderlich`);
+    check(typeof l.source?.name==='string'&&!!l.source.name,`${name}: Quellenname fehlt`);
+    if (l.alternativeSources !== undefined) {
+      check(Array.isArray(l.alternativeSources) && l.alternativeSources.every(s =>
+        safeUrl(s?.url) && typeof s.title === 'string' && s.title.trim()), name + ': ungültige Zweitquelle');
+    }
+    check(typeof l.price?.currency==='string'&&/^[A-Z]{3}$/.test(l.price.currency),`${name}: Währung fehlt`);
+    if(typeof l.price?.currency==='string') {try{new Intl.NumberFormat('de',{style:'currency',currency:l.price.currency});}catch{errors.push(`${name}: ungültige Währung`);}}
+    check(l.price?.amount===null || (typeof l.price?.amount==='number'&&Number.isFinite(l.price.amount)&&l.price.amount>=0),`${name}: Preis muss Zahl oder null sein`);
+    if (l.price?.alternativeAmount !== undefined) {
+      const alt=l.price.alternativeAmount;
+      check(Number.isFinite(alt) && alt>=0 && Number.isFinite(l.price.amount) && alt<l.price.amount &&
+        Array.isArray(l.alternativeSources) && l.alternativeSources.some(s=>safeUrl(s?.url) && s.url!==l.source?.url),
+        name + ': günstigeres Zweitangebot benötigt einen niedrigeren Preis und eine eigene Quelle');
+    }
+    if (l.bedrooms!=null) check(Number.isInteger(l.bedrooms) && l.bedrooms>=0, name + ': ungültige Schlafzimmerzahl');
+    if (l.bathrooms!=null) check(Number.isInteger(l.bathrooms) && l.bathrooms>0, name + ': ungültige Bäderzahl');
+    if (l.island!==undefined) check(['Malta','Gozo'].includes(l.island), name + ': ungültige Insel');
+    if (l.subletting!==undefined) {
+      check(Object.hasOwn(SUBLETTING,l.subletting), name + ': ungültige Angabe zur Untervermietung');
+      if (l.subletting!=='unknown') check(typeof l.evidence==='string' && !!l.evidence.trim(),
+        name + ': Beleg zur Untervermietung fehlt');
+    }
+    check(['month','total'].includes(l.price?.period),`${name}: Preiszeitraum fehlt`);
+    if(l.price?.qualifier!==undefined)check(typeof l.price.qualifier==='string'&&!!l.price.qualifier.trim(),`${name}: ungültiger Preiszusatz`);
+    for(const key of ['area','rooms']) check(l[key]===null||(typeof l[key]==='number'&&Number.isFinite(l[key])&&l[key]>0),`${name}: ${key} muss positive Zahl oder null sein`);
+    for(const key of ['features','openQuestions']) check(Array.isArray(l[key])&&l[key].every(x=>typeof x==='string'),`${name}: ${key} muss Textliste sein`);
+    check(typeof l.neighborhood?.summary==='string',`${name}: neighborhood.summary fehlt`);
+    check(Array.isArray(l.neighborhood?.highlights)&&l.neighborhood.highlights.every(x=>typeof x==='string'),`${name}: neighborhood.highlights fehlt`);
+    check(Array.isArray(l.neighborhood?.sources),`${name}: neighborhood.sources fehlt`);
+    for(const source of l.neighborhood?.sources||[]) {
+      check(!!safeUrl(source?.url)&&typeof source?.title==='string',`${name}: ungültige Umgebungsquelle`);
+      if (source?.gallery!==undefined) check(typeof source.gallery==='string' && source.gallery.trim().length>0,`${name}: ungültiger Galerietitel`);
+    }
+    if(l.mapUrl) check(!!safeUrl(l.mapUrl),`${name}: ungültiger Kartenlink`);
+    const view=l.mapsView;
+    check(view&&['available','unavailable'].includes(view.status),`${name}: mapsView mit Status fehlt`);
+    if(view?.status==='available') {
+      check(view.provider==='google-maps'&&['satellite','streetview'].includes(view.kind),`${name}: realistische Google-Maps-Ansicht erforderlich`);
+      check(!!safeGoogleMapsEmbedUrl(view.embedUrl),`${name}: ungültige Google-Maps-Einbettung`);
+      check(!!safeGoogleMapsUrl(l.mapUrl),`${name}: Google-Maps-Ziellink fehlt`);
+      check(typeof view.address==='string'&&!!view.address.trim(),`${name}: Maps-Adresse fehlt`);
+      check(['building','street','neighborhood','locality'].includes(view.locationPrecision),`${name}: Standortgenauigkeit fehlt`);
+      check(/^\d{4}-\d{2}-\d{2}$/.test(view.verifiedAt||'')&&!Number.isNaN(Date.parse(view.verifiedAt)),`${name}: Maps-Prüfdatum fehlt`);
+    }
+    if(view?.status==='unavailable')check(typeof view.reason==='string'&&!!view.reason.trim(),`${name}: Grund für fehlende Maps-Ansicht erforderlich`);
+    for(const [key,photos] of [['photos',l.photos],['neighborhood.photos',l.neighborhood?.photos]]) {
+      check(Array.isArray(photos),`${name}: ${key} muss Array sein`);
+      if(Array.isArray(photos)) for(const p of photos){
+        check(!!safeUrl(p?.src,{asset:true}),`${name}: unsichere Bild-URL`);
+        check(typeof p?.alt==='string'&&p.alt.trim().length>0,`${name}: Bildbeschreibung fehlt`);
+        check(!!safeUrl(p?.sourceUrl),`${name}: Bildquelle fehlt`);
+        check(typeof p?.credit==='string'&&!!p.credit,`${name}: Bildnachweis fehlt`);
+        check(typeof p?.rights==='string'&&!!p.rights,`${name}: Nutzungsgrundlage fehlt`);
+      }
+    }
+    if(l.coverPhoto!==undefined)check(typeof l.coverPhoto==='string'&&Array.isArray(l.photos)&&l.photos.some(p=>p.src===l.coverPhoto),`${name}: Titelbild muss aus der Galerie stammen`);
+    if(l.originalDescription) check(typeof l.originalDescription==='string'&&typeof l.originalDescriptionRights==='string'&&!!l.originalDescriptionRights,`${name}: Nutzungsgrundlage für Originaltext fehlt`);
+  }
+  return errors;
+}
+export const PROFILES = Object.freeze(['Jameel','Sophia']);
+export const RATINGS = Object.freeze({love:'Gefällt mir sehr', maybe:'Mittelmäßig', no:'Gefällt mir nicht'});
+export const VOTE_LABELS = Object.freeze({love:'Favorit', maybe:'Mittelmäßig', no:'Abgelehnt',unrated:'Noch offen'});
+export const MOODS = Object.freeze({
+  love:'Gefällt uns beiden', different:'Unterschiedlich bewertet', pending:'Eine Stimme fehlt',
+  mine:'Meine Favoriten', todo:'Von mir unbewertet', keep:'Ohne Ablehnung',
+  unrated:'Beide unbewertet', maybe:'Beide mittelmäßig', no:'Beide abgelehnt'
+});
+export function groupRatings(rows=[]) {
+  const byHome=new Map();
+  for (const row of rows) {
+    if (!PROFILES.includes(row.author) || !Object.hasOwn(RATINGS,row.rating)) continue;
+    if (!byHome.has(row.home)) byHome.set(row.home,{});
+    byHome.get(row.home)[row.author]=row;
+  }
+  return byHome;
+}
+export const needsRatings=f=>!!(f.mood || f.jameel || f.sophia);
+export function matchesRatings(votes={},f={},viewer) {
+  const a=votes.Jameel?.rating || 'unrated';
+  const b=votes.Sophia?.rating || 'unrated';
+  if ((f.jameel && a!==f.jameel) || (f.sophia && b!==f.sophia)) return false;
+  switch (f.mood) {
+    case 'different': return a!=='unrated' && b!=='unrated' && a!==b;
+    case 'pending': return (a==='unrated') !== (b==='unrated');
+    case 'keep': return a!=='no' && b!=='no';
+    case 'mine': return votes[viewer]?.rating==='love';
+    case 'todo': return PROFILES.includes(viewer) && !votes[viewer];
+    default: return !f.mood || (a===f.mood && b===f.mood);
+  }
+}
+export const FEATURES = Object.freeze({
+  whirlpool:'Whirlpool', large:'Großer Whirlpool', double:'Zwei Kopfstützen oder für zwei angegeben',
+  tub:'Badewanne', free:'Freistehende Wanne', shower:'Dusche', sauna:'Sauna', pool:'Pool',
+  spa:'Spa', gym:'Fitnessstudio', duplex:'Maisonette', penthouse:'Penthouse',
+  terrace:'Terrasse', roof:'Dachterrasse', balcony:'Balkon', sea:'Meerblick', mountains:'Bergblick',
+  office:'Büro möglich', study:'Arbeitszimmer', desks:'Zwei Arbeitsplätze', desk:'Schreibtisch',
+  ac:'Klimaanlage', dishwasher:'Spülmaschine', lift:'Aufzug', parking:'Stellplatz', pets:'Haustiere erlaubt',
+});
+const aliases = {
+  'St. Julian’s': 'San Ġiljan Saint Julians St Julians',
+  'St. Paul’s Bay': 'San Pawl il-Baħar Saint Pauls Bay St Pauls Bay',
+  Valletta: 'Il-Belt Valetta',
+  Senglea: 'Isla L-Isla',
+  Cospicua: 'Bormla',
+  Birgu: 'Vittoriosa',
+  Marsaskala: 'Marsascala Wied il-Għajn',
+  Sliema: 'Tas-Sliema',
+  Floriana: 'Furjana',
+  Buġibba:'Bugibba San Pawl il-Baħar St Pauls Bay',
+  Qawra:'San Pawl il-Baħar St Pauls Bay',
+  Xemxija:'San Pawl il-Baħar St Pauls Bay',
+  'Ta’ Xbiex':'Ta Xbiex',
+};
+export const displayCity = city => city;
+export function districtOf(l) {
+  const name=(l.district || '').split(/ · | \/ | laut /)[0].trim();
+  if(name==='Bugibba')return 'Buġibba';
+  if(name==='Pace Ville')return 'Paceville';
+  return name;
+}
+export function portal(l) {
+  const host = new URL(l.source.url).hostname.replace(/^www\./,'');
+  return host;
+}
+
+// Only positive evidence from the feature list and inspected photos. Questions
+// about an absent hot tub, a spa under construction etc. must not match.
+const evidence = /(?:\bkein(?:e|en|em|er)?\b|\bohne\b|unbestätigt|im Bau|defekt|außer Betrieb|funktioniert nicht|nicht funktionsfähig|nur in der Merkmalliste|nicht (?:sichtbar|belegt|vorhanden|bestätigt))/i;
+const bath = /whirl|jacuzzi|hot[ -]?tub|sprudelwanne|hydromassage|(?:wanne|bad).*düsen|düsen.*wanne/i;
+const seats = /(?:zwei(?:en)?|beiden?|2) (?:[\p{L}-]+ ){0,3}(?:kopfstützen|nackenstützen)|(?:für|platz für) (?:zwei|2)(?: personen)?\b/iu;
+export function canPreviewBaths(filters) {
+  return filters.research?.startsWith('whirlpool-') || filters.comparison?.startsWith('whirlpool-') ||
+    ['whirlpool','large','double','tub','free'].some(key=>filters.features?.includes(key));
+}
+export function spaPhoto(l) {
+  const pair = l.photos.findIndex(p => seats.test(p.alt) && /wanne|whirl|jacuzzi/i.test(p.alt));
+  if (pair >= 0) return pair;
+  const index = l.photos.findIndex(p => bath.test(p.alt) && !evidence.test(p.alt));
+  return index >= 0 ? index : l.photos.findIndex(p => /wanne|kopfstützen/i.test(p.alt));
+}
+export function featuresOf(l) {
+  const entries = [...l.features, ...l.photos.map(p => p.alt)].filter(s => !evidence.test(s));
+  const list = entries.join('\n');
+  const features = new Set();
+  const has = (key,test) => { if (test) features.add(key); };
+  const jets = entries.some(s => bath.test(s) && !/gemeinschaft|wellnessbereich|im spa\b/i.test(s));
+  const pair = jets && entries.some(s =>
+    (bath.test(s) || /wanne|kopfstützen|nackenstützen/i.test(s)) && seats.test(s));
+  has('whirlpool', jets);
+  has('double', pair);
+  has('large', jets && (pair || entries.some(s => /\b(?:groß|breit|geräumig)\p{L}* .{0,32}(?:whirl|jacuzzi|wanne)|(?:whirl|jacuzzi|wanne).{0,22}(?:extra breit|übergröße)/iu.test(s))));
+  has('tub', /(?:^|\s)(?:[a-zäöüß-]*wanne(?:n|nrand)?|badewanne)\b|jacuzzi im bad/iu.test(list));
+  has('free', /freistehend\p{L}* .{0,15}wanne/iu.test(list));
+  has('shower', /dusch(?:e|kabine|bereich|wand|kopf|platz|säule)/i.test(list));
+  has('pool', /(?<!whirl)pool|schwimm(?:bad|becken)|hallenbad/i.test(list.replace(/whirl[ -]?pool/gi,'')));
+  has('spa', /\bspa\b|wellnessbereich/i.test(list));
+  has('gym', /fitness|(?:^|\W)gym\b/i.test(list));
+  has('sauna', /sauna|saunen/i.test(list));
+  const layout = [l.title,...l.features].filter(s => !evidence.test(s)).join('\n');
+  has('duplex', /maisonette|duplex|triplex|\b(?:zwei|drei|2|3)[ -]?(?:stöckig|geschossig|etagig)|(?:auf |über |^)(?:zwei|drei|2|3) (?:wohn)?(?:ebenen|etagen|stockwerke)/im.test(layout));
+  has('penthouse', /penthouse/i.test(layout));
+  has('terrace', /terrasse|veranda/i.test(list+'\n'+layout));
+  has('roof', /dachterrasse/i.test(list));
+  has('balcony', /balkon|balkone|loggia/i.test(list));
+  has('sea', /meer(?:es)?(?:blick|aussicht|sicht)|blick (?:auf|zum|über|aufs) (?:das |schwarze |schwarzen )*(?:meer|schwarze meer)|meer (?:im hintergrund|am horizont)|meerpanorama/i.test(list));
+  has('mountains', /bergblick|berghang|bergpanorama|bergkette|berge im hintergrund|blick (?:auf|in|über) (?:die )?berge/i.test(list));
+  has('office', /büro|arbeits(?:zimmer|platz|plätze|bereich|nische|raum|tisch)|schreibtisch|homeoffice/i.test(list));
+  has('study', /(?:separates|eingerichtetes|eigenes) (?:büro|arbeitszimmer)|^arbeitszimmer|\bplus arbeitszimmer/im.test(list));
+  has('desks', entries.some(s => /(?:zwei|drei|[23]) (?:eingerichtete |separate |getrennte )?(?:arbeitsplätze|schreibtische|arbeitstische)(?: auf| laut| in|$)|schreibtische in (?:[23]|zwei|drei) schlafzimmern/i.test(s) && !/option|platz für|denkbar|möglich/i.test(s)));
+  has('desk', entries.some(s => /schreibtisch|eingerichtete arbeitsplätze/i.test(s) && !/platz für|möglich|option|denkbar/i.test(s)));
+  has('ac', /klima(?:anlage|tisierung|gerät)|splitgerät/i.test(list));
+  has('dishwasher', /spülmaschine|geschirrspüler/i.test(list));
+  has('lift', /aufzug|aufzüge|fahrstuhl|\blift\b/i.test(list));
+  has('parking', /stellplatz|parkplatz|garage|parkplätze|tiefgaragenplatz/i.test(layout));
+  has('pets', /(?:haustiere|tiere) (?:sind )?(?:erlaubt|willkommen|gestattet)|tierfreundlich/i.test(layout));
+  return features;
+}
+
+const lower = v => String(v ?? '').toLocaleLowerCase('de').normalize('NFD').replace(/\p{M}/gu,'').replaceAll('ß','ss')
+  .replaceAll('ħ','h').replace(/[’'.]/g,'');
+const index = new WeakMap();
+export function indexListing(l) {
+  if (!index.has(l)) {
+    const features = featuresOf(l);
+    const site = portal(l);
+    const text = lower([l.id,l.comparison?.code,l.comparison?.id,l.comparison?.label,l.title,l.city,aliases[l.city],l.island,
+      SUBLETTING[l.subletting],l.evidence,l.source.name,l.address,l.description,
+      ...(l.research||[]).map(researchLabel),l.source.url,...(l.alternativeSources||[]).map(s=>s.url),
+      l.bedrooms===0?'Studio':'',l.country,l.district,districtOf(l),l.summary,l.mapsView?.address,site,...l.features,...[...features].map(key => FEATURES[key]),
+      features.has('whirlpool') ? 'Jacuzzi' : '',features.has('duplex') ? 'Duplex' : ''].join(' '));
+    const rank = {tourist:0,allowed:1,negotiable:2,feature:3}[l.subletting] ?? 4;
+    index.set(l,{features,site,text,rank});
+  }
+  return index.get(l);
+}
+
+export const ranges = ['price','area','bedrooms','rooms'];
+const present = v => v !== undefined && v !== null && v !== '';
+function within(value,min,max) {
+  return (!present(min) || (value != null && value >= Number(min))) &&
+         (!present(max) || (value != null && value <= Number(max)));
+}
+export function filteredPrice(l,filters={}) {
+  const alt=l.price.alternativeAmount;
+  return filters.alternatives==='1' && alt!=null && within(alt,filters.priceMin,filters.priceMax) ? alt : l.price.amount;
+}
+export function selectListings(listings, filters={}, ratings=new Map(),viewer) {
+  const {query='',city,country,island,district,comparison,portal:site,status,currency,type,features=[],sort='newest'}=filters;
+  const words=lower(query).trim().split(/\s+/).filter(Boolean);
+  const selected=listings.filter(l=>{
+    const subletting=l.subletting || 'unknown';
+    if (filters.subletting==='known' ? subletting==='unknown' :
+      filters.subletting && filters.subletting!==subletting) return false;
+    if ((city && l.city!==city) || (country && l.country!==country) || (island && l.island!==island) || (district && districtOf(l)!==district) ||
+        (comparison && l.comparison?.id!==comparison) || (filters.research && !l.research?.includes(filters.research)) ||
+        (status && l.status!==status) ||
+        (currency && currency!==l.price.currency) || (type && l.type!==type)) return false;
+    if (!within(filteredPrice(l,filters),filters.priceMin,filters.priceMax) || !within(l.area,filters.areaMin,filters.areaMax) ||
+        !within(l.rooms,filters.roomsMin,filters.roomsMax) || !within(l.bedrooms,filters.bedroomsMin,filters.bedroomsMax)) return false;
+    if (needsRatings(filters) && !matchesRatings(ratings.get(l.id),filters,viewer)) return false;
+    const row = indexListing(l);
+    return (!site || site===row.site) && features.every(f=>row.features.has(f)) &&
+           words.every(w=>row.text.includes(w));
+  });
+  const number = (a,b,desc) => a==null ? (b==null ? 0 : 1) : b==null ? -1 : desc ? b-a : a-b;
+  return selected.sort((a,b)=>{
+    if(sort==='price'||sort==='expensive')return a.price.currency.localeCompare(b.price.currency) ||
+      a.price.period.localeCompare(b.price.period) || number(filteredPrice(a,filters),filteredPrice(b,filters),sort==='expensive');
+    if(sort==='area'||sort==='small')return number(a.area,b.area,sort==='area');
+    if(sort==='bedrooms')return number(a.bedrooms,b.bedrooms,true);
+    if(sort==='rooms')return number(a.rooms,b.rooms,true);
+    // 'recommended' preserves the editorial order in the collection.
+    if(sort==='recommended')return 0;
+    if(sort==='permissions'){
+      const diff=indexListing(a).rank-indexListing(b).rank;
+      if (diff) return diff;
+    }
+    return b.addedAt.localeCompare(a.addedAt);
+  });
+}
+export const formatNumber=n=>n===null||n===undefined?'Nicht angegeben':new Intl.NumberFormat('de-DE',{maximumFractionDigits:1}).format(n);
+export function formatPrice(l){return l.price.amount===null?'Preis offen':new Intl.NumberFormat('de-DE',{style:'currency',currency:l.price.currency,maximumFractionDigits:0}).format(l.price.amount)+(l.price.qualifier?` ${l.price.qualifier}`:'');}
+export const pricePeriod=l=>l.price.period==='month'?' / Monat':' einmalig';
+export function formatDate(v){return new Intl.DateTimeFormat('de-DE',{timeZone:'UTC'}).format(new Date(v+'T00:00:00Z'));}
+export function commentTerm(id){return id?`rolingstays-wohnung-${id}`:'rolingstays-unser-austausch';}

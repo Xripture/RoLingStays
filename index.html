@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Mietwohnungen auf Malta filtern, vergleichen und gemeinsam bewerten.">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Wohnungen auf Malta · RoLingStays</title>
+  <link rel="icon" href="assets/mark.svg?v=20261229-mt4" type="image/svg+xml">
+  <link rel="preload" href="assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css?v=20261229-mt4">
+  <script type="module" src="app.mjs?v=20261229-mt4"></script>
+</head>
+<body>
+  <a href="#sammlung" class="skip">Zur Sammlung springen</a>
+  <header class="topbar">
+    <div class="wrap top-inner">
+      <a class="brand" href="./" aria-label="RoLingStays – Startseite">
+        <img src="assets/mark.svg?v=20261229-mt4" width="37" height="37" alt="">RoLingStays
+      </a>
+      <nav aria-label="Hauptnavigation">
+        <a class="current" href="#sammlung" aria-current="page"><span data-icon="homes"></span>Sammlung</a>
+        <button id="open-compare"><span data-icon="compare"></span>Vergleich<span class="nav-count" id="compare-count" hidden></span></button>
+        <button id="open-board"><span data-icon="chat"></span>Austausch<span class="nav-count" id="board-count" hidden></span></button>
+      </nav>
+      <div class="head-actions">
+        <button class="btn secondary" id="open-add" aria-label="Wohnung hinzufügen" title="Wohnung hinzufügen"><span data-icon="plus"></span><span>Hinzufügen</span></button>
+        <button class="btn primary" id="account"><span data-icon="user"></span>Anmelden</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap" id="sammlung">
+    <div class="heading">
+      <h1><span><span class="heading-subject">Wohnungen auf </span>Malta</span> <span class="count" id="results" aria-live="polite" aria-atomic="true">…</span></h1>
+      <div class="view-tools">
+        <label class="sort"><span data-icon="sort"></span><span id="sort-text">Empfohlen</span><span data-icon="down"></span>
+          <select id="sort" aria-label="Sortieren nach">
+            <option value="recommended">Empfohlen</option>
+            <option value="permissions">Untervermietung zuerst</option>
+            <option value="newest">Neueste zuerst</option>
+            <option value="price">Preis aufsteigend</option>
+            <option value="expensive">Preis absteigend</option>
+            <option value="area">Größte zuerst</option>
+            <option value="small">Kleinste zuerst</option>
+            <option value="bedrooms">Meiste Schlafzimmer</option>
+            <option value="rooms">Meiste Zimmer</option>
+          </select>
+        </label>
+        <div class="switcher" role="group" aria-label="Ansicht">
+          <button data-view="grid" aria-label="Kachelansicht" title="Kachelansicht" aria-pressed="true"><span data-icon="grid"></span></button>
+          <button data-view="list" aria-label="Listenansicht" title="Listenansicht" aria-pressed="false"><span data-icon="list"></span></button>
+        </div>
+      </div>
+    </div>
+    <section class="filters" aria-label="Suchfilter">
+      <div class="filter-line">
+        <label class="search"><span data-icon="search"></span><input type="search" id="search" placeholder="Ort, Viertel oder Stichwort" aria-label="Wohnungen durchsuchen" maxlength="180" autocomplete="off"></label>
+        <label class="picker" id="city-box">
+          <span data-icon="pin"></span><span id="city-text">Alle Orte</span><span data-icon="down"></span>
+          <select id="city" aria-label="Ort"><option value="">Alle Orte</option></select>
+        </label>
+        <div id="ranges"></div>
+        <button id="open-filters" class="btn all-filters"><span data-icon="filter"></span><span>Alle Filter</span><span class="count" id="filter-count" hidden></span></button>
+      </div>
+      <div class="quick-line">
+        <label class="picker rating-picker" id="subletting-box">
+          <span data-icon="key"></span><span id="subletting-text">Untervermietung</span><span data-icon="down"></span>
+          <select id="subletting" aria-label="Untervermietung laut Inserat"></select>
+        </label>
+        <label class="picker rating-picker" id="research-box" hidden>
+          <span id="research-text">Suchlabels</span><span data-icon="down"></span>
+          <select id="research" aria-label="Nach Suchlabel filtern"></select>
+        </label>
+        <div id="quick"></div>
+        <label class="picker rating-picker" id="mood-box">
+          <span data-icon="heart"></span><span id="mood-text">Bewertung</span><span data-icon="down"></span>
+          <select id="mood" aria-label="Bewertungen filtern"></select>
+        </label>
+      </div>
+      <div id="applied" hidden></div>
+      <p class="muted small" id="filter-hint" hidden></p>
+    </section>
+    <div id="connection" role="status" hidden></div>
+    <div id="loading" aria-label="Wohnungen werden geladen"><div></div><div></div><div></div></div>
+    <div id="listing-grid"></div>
+    <section id="empty" class="empty" hidden></section>
+    <button class="round" id="to-top" title="Zurück nach oben" aria-label="Zurück nach oben" hidden><span data-icon="up"></span></button>
+  </main>
+
+  <dialog id="filter-dialog" aria-labelledby="filter-title" class="medium">
+    <form id="filter-form" class="dialog-layout">
+      <div class="modal-head"><h2 id="filter-title">Alle Filter</h2><button type="button" data-close aria-label="Filter schließen"></button></div>
+      <div class="scroll pad" id="filter-body"></div>
+      <div class="modal-foot"><button type="button" class="text-action" id="clear-filters">Zurücksetzen</button><button class="btn primary" id="apply">Wohnungen anzeigen</button></div>
+    </form>
+  </dialog>
+  <dialog id="range-dialog" class="narrow" aria-labelledby="range-title">
+    <form id="range-form">
+      <div class="modal-head"><h2 id="range-title"></h2><button type="button" data-close aria-label="Schließen"></button></div>
+      <div class="pad" id="range-body"></div>
+      <div class="modal-foot"><button type="button" class="text-action" id="clear-range">Zurücksetzen</button><button class="btn primary" id="range-apply">Anwenden</button></div>
+    </form>
+  </dialog>
+  <dialog id="detail" class="detail" aria-labelledby="detail-title"></dialog>
+  <dialog id="gallery" class="gallery-dialog" aria-labelledby="gallery-title">
+    <div class="modal-head">
+      <h2 id="gallery-title">Alle Bilder</h2>
+      <div class="actions">
+        <div class="switcher gallery-mode" role="group" aria-label="Bildanordnung">
+          <button data-columns="auto" aria-label="Mehrere Spalten" title="Mehrere Spalten" aria-pressed="true"><span data-icon="grid"></span></button>
+          <button data-columns="single" aria-label="Eine Spalte" title="Eine Spalte" aria-pressed="false"><span data-icon="single"></span></button>
+        </div>
+        <button data-close aria-label="Galerie schließen"></button>
+      </div>
+    </div>
+    <div class="scroll" id="gallery-grid"></div>
+  </dialog>
+  <dialog id="lightbox" aria-label="Bild in Großansicht">
+    <div class="modal-head">
+      <span id="photo-count" aria-live="polite"></span>
+      <div class="actions">
+        <button class="round" id="zoom" aria-label="Vergrößern"><span data-icon="zoom"></span></button>
+        <button data-close aria-label="Großansicht schließen"></button>
+      </div>
+    </div>
+    <div id="light-view">
+      <button id="previous" class="round" aria-label="Vorheriges Bild"><span data-icon="left"></span></button>
+      <div id="photo"></div>
+      <button id="next" class="round" aria-label="Nächstes Bild"><span data-icon="right"></span></button>
+    </div>
+    <div id="caption"></div>
+  </dialog>
+  <dialog id="map" class="map-dialog" aria-labelledby="map-title">
+    <div class="modal-head"><h2 id="map-title">Lage</h2><button data-close aria-label="Karte schließen"></button></div>
+    <div id="map-display"></div>
+  </dialog>
+  <dialog id="compare" class="wide" aria-labelledby="compare-title">
+    <div class="modal-head"><h2 id="compare-title">Vergleich</h2><button data-close aria-label="Vergleich schließen"></button></div>
+    <div class="scroll pad" id="comparison"></div>
+  </dialog>
+  <dialog id="board" class="medium" aria-labelledby="board-title">
+    <div class="modal-head"><h2 id="board-title">Austausch</h2><button data-close aria-label="Austausch schließen"></button></div>
+    <div class="scroll pad" id="board-body"></div>
+  </dialog>
+  <dialog id="rating-dialog" class="narrow" aria-labelledby="rating-title">
+    <div class="modal-head"><h2 id="rating-title">Unsere Bewertungen</h2><button data-close aria-label="Schließen"></button></div>
+    <div class="pad stack" id="rating-body"></div>
+  </dialog>
+  <dialog id="login" class="narrow" aria-labelledby="login-title">
+    <div class="modal-head"><h2 id="login-title">Anmelden</h2><button data-close aria-label="Anmeldung schließen"></button></div>
+    <div class="pad">
+      <form id="login-form" method="dialog" class="stack">
+        <p class="muted">Wähle dein Profil. Ihr bewertet getrennt und könnt beide Stimmen sehen.</p>
+        <fieldset id="profiles">
+          <legend class="sr-only">Profil auswählen</legend>
+          <label><input type="radio" name="profile" value="Jameel" checked><span class="avatar" aria-hidden="true">J</span>Jameel</label>
+          <label><input type="radio" name="profile" value="Sophia"><span class="avatar second" aria-hidden="true">S</span>Sophia</label>
+        </fieldset>
+        <label>Passwort<input id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="64" required></label>
+        <p role="alert" class="error" id="login-error" hidden></p>
+        <button class="btn primary" id="login-submit">Anmelden</button>
+      </form>
+      <div id="profile" class="stack" hidden></div>
+    </div>
+  </dialog>
+  <dialog id="add" class="medium" aria-labelledby="add-title">
+    <div class="modal-head"><h2 id="add-title">Wohnung hinzufügen</h2><button data-close aria-label="Schließen"></button></div>
+    <div class="scroll pad stack">
+      <form id="add-form" class="stack">
+        <p class="muted">Erstelle mit dem Link einen Auftrag und füge ihn in euren Chat ein. Nach der Prüfung erscheint die Wohnung in der Sammlung.</p>
+        <label>Link zur Anzeige<input id="listing-url" type="url" placeholder="https://…" required></label>
+        <label>Notiz (optional)<textarea id="listing-note" rows="2" placeholder="Worauf sollen wir besonders achten?"></textarea></label>
+        <button class="btn primary">Auftrag erstellen</button>
+      </form>
+      <div id="prompt-result" class="stack" hidden>
+        <label>Auftrag für den Chat<textarea id="prompt-text" rows="5" readonly></textarea></label>
+        <button class="btn secondary" id="copy-prompt"><span data-icon="copy"></span>Auftrag kopieren</button>
+      </div>
+    </div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+  <noscript>Bitte JavaScript aktivieren, um die Wohnungen anzusehen.</noscript>
+</body>
+</html>

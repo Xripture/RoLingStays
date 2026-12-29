@@ -1,0 +1,94 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {memoryStore} from '../scripts/local-db.mjs'
+import {serve} from '../worker/feedback.mjs'
+const hostname='https://api.example.test/feedback'
+const origin='https://xripture.github.io'
+
+function isolate() {
+  const {DB,sql}=memoryStore()
+  const pin=String(crypto.getRandomValues(new Uint32Array(1))[0]).slice(-4)
+  const req=async (p,code=200,from=origin)=>{
+    const request=new Request(hostname,{headers:{Origin:from,'Content-Type':'text/plain'},method:'POST',body:JSON.stringify({ratingMode:'individual',...p})})
+    const r=await serve(request,{DB,PROFILE_PIN:pin})
+    const v=await r.json()
+    assert.equal(r.status,code, v.error)
+    assert.equal(r.headers.get('Access-Control-Allow-Origin'),from===origin?from:null)
+    return v
+  }
+  return {req,sql,pin,login: async name=>(await req({action:'login',name,pin})).token}
+}
+test('Two independent votes with shared feedback, per-author edit and reaction permissions',async()=>{
+  const {req,login,sql}=isolate()
+  const a=await login('Jameel'),b=await login('Sophia')
+  assert.notEqual(a,b)
+  const home='malta-test-100',id=crypto.randomUUID()
+  const send=(token,action,args={},code=200)=>req({token,action,home,...args},code)
+  assert.equal((await send(a,'state')).ratings.length,0)
+  await send(a,'rate',{rating:'love'})
+  assert.equal((await send(b,'state')).ratings[0].author,'Jameel')
+  const votes=state=>state.ratings.map(r=>[r.author,r.rating])
+  assert.deepEqual(votes(await send(b,'rate',{rating:'maybe'})),[['Jameel','love'],['Sophia','maybe']])
+  assert.deepEqual(votes(await send(a,'state')),[['Jameel','love'],['Sophia','maybe']])
+  assert.deepEqual(votes(await send(a,'rate',{rating:'no'})),[['Jameel','no'],['Sophia','maybe']])
+  await send(b,'rate',{author:'Jameel',rating:'love'},403)
+  await send(b,'rate',{author:'Jameel',rating:null},403)
+  assert.deepEqual(votes(await send(a,'state',{ratingMode:undefined})),[['Jameel','no']])
+  const body='Ein Test mit Umlauten & <Text> 💡'
+  await send(a,'comment',{id,body})
+  await send(a,'comment',{id,body})
+  assert.equal((await send(b,'state')).counts[0].count,1)
+  assert.equal((await send(b,'state')).comments[0].body,body)
+  assert.equal((await send(b,'state',{home:'board'})).comments.length,0)
+  await send(b,'edit',{id,body:'Geändert'},403)
+  await send(b,'delete',{id},403)
+  await send(a,'edit',{id,body:'Zweite Fassung'})
+  assert.equal((await send(b,'state')).comments[0].body,'Zweite Fassung')
+  for (const token of [a,b,b]) await send(token,'react',{target:id,symbol:'like',active:true})
+  assert.equal((await send(a,'state')).reactions.length,2)
+  await send(a,'react',{symbol:'heart',active:true})
+  assert.equal((await send(b,'state',{home:''})).reactions.length,1)
+  await send(b,'react',{target:id,symbol:'like',active:false})
+  await send(a,'delete',{id})
+  assert.equal((await send(b,'state')).reactions.length,1)
+  await send(a,'react',{symbol:'heart',active:false})
+  assert.deepEqual(votes(await send(b,'rate',{rating:null})),[['Jameel','no']])
+  assert.deepEqual(votes(await send(b,'rate',{rating:null})),[['Jameel','no']])
+  assert.equal((await send(a,'rate',{rating:null})).ratings.length,0)
+  assert.equal((await send(b,'state')).reactions.length,0)
+  await send(a,'logout')
+  await send(a,'state',{},401)
+  sql.exec('UPDATE sessions SET expires=0')
+  await send(b,'state',{},401)
+  sql.close()
+})
+test('A second device sees both votes and can reset only its active profile', async()=>{
+  const {sql,login,req}=isolate()
+  const home='sliema-test-1'
+  const first=await login('Sophia')
+  const partner=await login('Jameel')
+  const second=await login('Sophia')
+  await req({token:first,home,action:'rate',rating:'maybe'})
+  await req({token:partner,home,action:'rate',rating:'love'})
+  const before=await req({token:second,home,action:'state'})
+  assert.deepEqual(before.ratings.map(r=>r.rating),['love','maybe'])
+  await req({token:second,home,action:'rate',rating:null})
+  const after=await req({token:first,home,action:'state'})
+  assert.deepEqual(after.ratings.map(r=>r.author),['Jameel'])
+  sql.close()
+})
+test('Origin constraints, empty input, expired or missing sessions, and rate limiting',async()=>{
+  const {req,sql,pin,login}=isolate()
+  await req({action:'state'},401)
+  await req({action:'state'},403,'https://else.example')
+  const token=await login('Sophia')
+  await req({action:'comment',token,id:crypto.randomUUID(),home:'board',body:'   '},400)
+  await req({action:'rate',token,home:'board',rating:'love'},400)
+  await req({action:'rate',token,home:'test-2',rating:'whatever'},400)
+  await req({action:'login',pin,name:'Unbekannt'},401)
+  for(let i=0;i<9;i++)await req({action:'login',pin:'',name:'Jameel'},401)
+  await req({action:'login',pin,name:'Jameel'},429)
+  const opt=await serve(new Request(hostname,{method:'OPTIONS',headers:{Origin:origin}}),{})
+  assert.equal(opt.status,204)
+  sql.close()
+})

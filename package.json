@@ -1,0 +1,14 @@
+{
+  "name": "rolingstays",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Gemeinsam Mietwohnungen auf Malta finden und bewerten",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "validate": "node scripts/validate.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "build": "node scripts/build.mjs"
+  },
+  "engines": {"node": ">=22"}
+}

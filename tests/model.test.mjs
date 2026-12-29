@@ -1,0 +1,234 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {validateData,safeUrl,safeGoogleMapsUrl,safeGoogleMapsEmbedUrl,selectListings,commentTerm,formatPrice} from '../model.mjs';
+import {RATINGS,MOODS,groupRatings,matchesRatings,needsRatings,featuresOf,filteredPrice,indexListing,spaPhoto,researchLabel,canPreviewBaths} from '../model.mjs';
+const fixture=JSON.parse(await readFile(new URL('./fixtures/listings.json',import.meta.url),'utf8'));
+test('empty collection and listings with genuinely missing values are supported',()=>{assert.deepEqual(validateData({version:1,listings:[]}),[]);assert.deepEqual(validateData(fixture),[]);assert.equal(formatPrice(fixture.listings[1]),'Preis offen');});
+test('reject executable, credential-bearing and path-traversal URLs',()=>{for(const src of ['javascript:alert(1)','data:text/html,hi','//evil.test/x','http://insecure.test','https://user:secret@host.test','assets/../secret','assets/../../token','assets/\\secret','assets/a\nb','https://good.test/\nscript'])assert.equal(safeUrl(src,{asset:true}),'',src);assert.equal(safeUrl('assets/wohnungen/id/01.webp',{asset:true}),'assets/wohnungen/id/01.webp');});
+test('reject duplicate identifiers so feedback cannot be attached to the wrong property',()=>{const d=structuredClone(fixture);d.listings.push(d.listings[0]);assert.ok(validateData(d).some(e=>e.includes('doppelte ID')));});
+test('reject invalid prices and images without provenance',()=>{const d=structuredClone(fixture);d.listings[0].price.amount=-20;d.listings[0].photos[0].rights='';assert.ok(validateData(d).some(e=>e.includes('Preis muss')));assert.ok(validateData(d).some(e=>e.includes('Nutzungsgrundlage')));});
+test('search combines location, feature and status without changing source order',()=>{assert.deepEqual(selectListings(fixture.listings,{query:'teststadt Balkon'}).map(l=>l.id),['test-wohnung-eins']);assert.equal(selectListings(fixture.listings,{status:'favorite',city:'Teststadt'}).length,0);assert.equal(selectListings(fixture.listings,{status:'favorite'}).length,1);assert.deepEqual(fixture.listings.map(l=>l.id),['test-wohnung-eins','test-wohnung-zwei']);});
+test('price sorting groups currencies and rental periods; missing price is last',()=>{const d=structuredClone(fixture.listings);const usd=structuredClone(d[0]);usd.id='usd';usd.price.currency='USD';usd.price.amount=1;d.push(usd);assert.deepEqual(selectListings(d,{sort:'price'}).map(l=>l.id),['test-wohnung-eins','test-wohnung-zwei','usd']);});
+test('every apartment has a stable distinct discussion key',()=>{assert.notEqual(commentTerm('a'),commentTerm('b'));assert.notEqual(commentTerm(),commentTerm('a'));assert.equal(commentTerm('a'),'rolingstays-wohnung-a');});
+test('comparison groups can be linked, filtered and searched without changing apartment identifiers',()=>{
+  const d=structuredClone(fixture);
+  d.listings[0].country='Bulgarien';
+  d.listings[0].comparison={id:'vergleich-test',label:'Fiktiver Vergleich',code:'BG-01'};
+  d.listings[1].country='Georgien';
+  d.listings[1].comparison={id:'vergleich-test',label:'Fiktiver Vergleich',code:'GE-01'};
+  assert.deepEqual(validateData(d),[]);
+  assert.equal(selectListings(d.listings,{comparison:'vergleich-test'}).length,2);
+  assert.equal(selectListings(d.listings,{comparison:'andere-gruppe'}).length,0);
+  assert.deepEqual(selectListings(d.listings,{comparison:'vergleich-test',country:'Bulgarien'}).map(l=>l.id),['test-wohnung-eins']);
+  assert.deepEqual(selectListings(d.listings,{query:'GE-01'}).map(l=>l.id),['test-wohnung-zwei']);
+  assert.equal(commentTerm(d.listings[0].id),commentTerm(fixture.listings[0].id));
+  d.listings[1].comparison.code='BG-01';
+  assert.ok(validateData(d).some(e=>e.includes('doppelte Kennung')));
+});
+test('Maps embeds cannot load another origin or a non-embed page',()=>{
+  const valid='https://www.google.com/maps/embed?pb=!1m18!5e1';
+  assert.equal(safeGoogleMapsEmbedUrl(valid),valid);
+  for(const url of ['https://www.google.com.evil.test/maps/embed?pb=x','https://evil.test/maps/embed?pb=x','https://www.google.com:444/maps/embed?pb=x','https://www.google.com/url?q=evil','https://www.google.com/maps/embed','https://www.google.com/maps/place/x','javascript:alert(1)'])assert.equal(safeGoogleMapsEmbedUrl(url),'',url);
+  assert.equal(safeGoogleMapsUrl('https://www.google.com/maps/search/?api=1&query=x'),'https://www.google.com/maps/search/?api=1&query=x');
+});
+test('a realistic location view or a concrete reason is mandatory',()=>{
+  const d=structuredClone(fixture);delete d.listings[0].mapsView;
+  assert.ok(validateData(d).some(e=>e.includes('mapsView')));
+  d.listings[0].mapsView={status:'unavailable',reason:' '};
+  assert.ok(validateData(d).some(e=>e.includes('Grund')));
+  d.listings[0].mapsView={status:'available',provider:'google-maps',kind:'satellite',embedUrl:'https://www.google.com/maps/embed?pb=!1m18!5e1',address:'Fiktiver Teststandort',locationPrecision:'street',verifiedAt:'2026-12-03'};
+  d.listings[0].mapUrl='https://www.google.com/maps/search/?api=1&query=test';
+  assert.deepEqual(validateData(d),[]);
+  d.listings[0].mapsView.kind='roadmap';
+  assert.ok(validateData(d).some(e=>e.includes('realistische')));
+  d.listings[0].mapsView.kind='satellite';d.listings[0].mapUrl='https://evil.test';
+  assert.ok(validateData(d).some(e=>e.includes('Ziellink')));
+});
+test('price, area, rooms and bedrooms filter inclusively and omit unknown values',()=>{
+  const d=structuredClone(fixture.listings);
+  d[0].bedrooms=2;
+  Object.assign(d[1],{area:null,rooms:null});
+  const f={priceMin:'1200',priceMax:'1200',roomsMin:'3',roomsMax:'3',areaMin:'80',areaMax:'80',bedroomsMin:'2'};
+  assert.deepEqual(selectListings(d,f),[d[0]]);
+  for (const [field,value] of Object.entries({priceMax:1199,priceMin:1201,areaMax:79,areaMin:81,roomsMin:4,roomsMax:2,bedroomsMin:3})) {
+    assert.deepEqual(selectListings(d,{[field]:String(value)}),[],field);
+  }
+  assert.deepEqual(selectListings(d,{priceMin:'0'}),[d[0]]);
+  assert.equal(selectListings(d,{priceMin:'',currency:'EUR'}).length,2);
+  assert.equal(selectListings(d,{currency:'USD'}).length,0);
+  const invalid=structuredClone(fixture);
+  invalid.listings[0].bedrooms=1.5;
+  assert.ok(validateData(invalid).some(s=>s.includes('Schlafzimmerzahl')));
+});
+test('optional alternative prices are sourced, sorted, and clipped to the requested price range',()=>{
+  const d=structuredClone(fixture), [a,b]=d.listings;
+  a.price.alternativeAmount=900;
+  b.price.amount=1000;
+  assert.ok(validateData(d).some(s=>s.includes('Zweitangebot')));
+  a.alternativeSources=[{title:'Zweitanzeige',url:a.source.url}];
+  assert.ok(validateData(d).some(s=>s.includes('Zweitangebot')));
+  a.alternativeSources[0].url='https://example.com/alternative';
+  assert.deepEqual(validateData(d),[]);
+  const enabled={alternatives:'1'};
+  assert.equal(filteredPrice(a),1200);
+  assert.equal(filteredPrice(a,enabled),900);
+  assert.equal(filteredPrice(a,{...enabled,priceMin:'1100'}),1200);
+  assert.deepEqual(selectListings(d.listings,{priceMax:950}),[]);
+  assert.deepEqual(selectListings(d.listings,{...enabled,priceMax:950}),[a]);
+  assert.deepEqual(selectListings(d.listings,{sort:'price'}),[b,a]);
+  assert.deepEqual(selectListings(d.listings,{...enabled,sort:'price'}),[a,b]);
+  assert.deepEqual(selectListings(d.listings,{...enabled,sort:'expensive'}),[b,a]);
+  assert.deepEqual(selectListings(d.listings,{...enabled,priceMin:950,priceMax:1100}),[b]);
+  for(const bad of [-1,null,Infinity,'900',1200,1300]) {
+    a.price.alternativeAmount=bad;
+    assert.ok(validateData(d).some(s=>s.includes('Zweitangebot')));
+  }
+});
+test('features distinguish private jets, broad tubs and shared amenities and point to the right photo',()=>{
+  const a=structuredClone(fixture.listings[0]);
+  a.features=['Penthouse auf zwei Wohnebenen','Separates Büro','Schwimmbad im Haus','Zwei eingerichtete Arbeitsplätze auf Fotos 2 und 5'];
+  a.photos.push({alt:'Eckwanne mit Düsen'},{alt:'Weiße Whirlpoolwanne mit zwei schwarzen Kopfstützen'});
+  const tags=featuresOf(a);
+  for (const key of ['whirlpool','large','double','tub','study','office','desks','pool','duplex','penthouse']) assert.ok(tags.has(key),key);
+  assert.equal(spaPhoto(a),2);
+  assert.equal(selectListings([a],{features:['double','duplex','office']}).length,1);
+  assert.equal(selectListings([a],{features:['double','duplex','sea']}).length,0);
+  assert.deepEqual(selectListings([a],{portal:'example.com',district:a.district,query:'buro'}),[a]);
+  assert.equal(indexListing(a).site,'example.com');
+  assert.ok(!featuresOf({...a,features:[]}).has('pool'));
+  a.features=['11. von 13 Etagen','Kein Whirlpool','Sauna im Bau','Jacuzzi laut Anzeige · Düsen unbestätigt','Whirlpool im Gemeinschaftsbereich'];
+  a.photos=[{alt:'Freistehende Wanne am Fenster'}];
+  const plain=featuresOf(a);
+  assert.ok(plain.has('tub')&&plain.has('free'));
+  for (const key of ['whirlpool','large','double','pool','duplex','sauna']) assert.ok(!plain.has(key),key);
+  assert.equal(spaPhoto(a),0);
+});
+test('profiles have independent ratings, separate from the editorial listing status',()=>{
+  const [a,b]=fixture.listings;
+  assert.deepEqual(Object.values(RATINGS),['Gefällt mir sehr','Mittelmäßig','Gefällt mir nicht']);
+  for (const rating of Object.keys(RATINGS)){
+    const state=groupRatings([{home:a.id,author:'Jameel',rating},{home:a.id,author:'Sophia',rating}]);
+    assert.deepEqual(selectListings([a,b],{mood:rating},state),[a]);
+    assert.deepEqual(selectListings([a,b],{mood:'unrated'},state),[b]);
+    assert.equal(selectListings([a,b],{mood:'keep'},state).length,rating==='no'?1:2);
+    assert.equal(selectListings([a,b],{mood:rating,status:'favorite'},state).length,0);
+  }
+});
+test('joint filters distinguish a missing vote, two missing votes, and different votes',()=>{
+  const options=[undefined,...Object.keys(RATINGS)];
+  for(const a of options) for(const b of options) {
+    const votes=groupRatings([{home:'x',author:'Sophia',rating:b},{home:'x',author:'Jameel',rating:a}]).get('x');
+    for (const [user,mine] of [['Jameel',a],['Sophia',b]]) {
+      const expected={
+        love:a==='love'&&b==='love', maybe:a==='maybe'&&b==='maybe', no:a==='no'&&b==='no',
+        mine:mine==='love',todo:!mine,keep:a!=='no'&&b!=='no',unrated:!a&&!b,
+        different:!!a&&!!b&&a!==b,pending:!!a!==!!b,
+      };
+      for (const mood of Object.keys(MOODS)) {
+        assert.equal(matchesRatings(votes,{mood},user),expected[mood],[user,a,b,mood].join(' '));
+      }
+      assert.equal(matchesRatings(votes,{jameel:a||'unrated',sophia:b||'unrated'},user),true);
+    }
+  }
+});
+test('named votes can be combined with other filters and only valid accounts are indexed',()=>{
+  const [a,b]=fixture.listings;
+  const votes=groupRatings([{home:a.id,author:'Jameel',rating:'love'},{home:a.id,author:'unknown',rating:'no'},
+    {home:b.id,author:'Sophia',rating:'maybe'},{home:b.id,author:'Jameel',rating:'no'}]);
+  const view=f=>selectListings([a,b],f,votes,'Sophia');
+  assert.deepEqual(view({jameel:'love',sophia:'unrated',features:['balcony']}),[a]);
+  assert.deepEqual(view({jameel:'no',sophia:'maybe',mood:'different'}),[b]);
+  assert.deepEqual(view({mood:'todo'}),[a]);
+  assert.deepEqual(view({mood:'mine'}),[]);
+  assert.deepEqual(view({mood:'love'}),[]);
+  assert.deepEqual(view({sophia:'maybe',jameel:'love'}),[]);
+  assert.deepEqual(view({mood:'pending',sophia:'unrated'}),[a]);
+  assert.equal(Object.keys(votes.get(a.id)).length,1);
+  assert.equal(needsRatings({}),false);
+  for(const k of ['mood','jameel','sophia']) assert.equal(needsRatings({[k]:'love'}),true);
+});
+test('versioned imports have one revision and the client contains no legacy comment widget',async()=>{
+  const source=async path=>readFile(new URL('../'+path,import.meta.url),'utf8');
+  const html=await source('index.html');
+  const version=html.match(/styles\.css\?v=([\w-]+)/)[1];
+  assert.ok(html.includes('app.mjs?v='+version));
+  for(const mod of ['app','feedback','filters','ui','photos']) {
+    const code=await source(mod+'.mjs');
+    for(const [,path] of code.matchAll(/from '(\.\/[^']+)'/g)) assert.ok(path.endsWith('.mjs?v='+version),path);
+    assert.doesNotMatch(code+html,/giscus\.app|innerHTML\s*=|PROFILE_PIN/);
+  }
+});
+
+test('dated searches can overlap, keep the original comparison and find secondary listing numbers',()=>{
+  const data=structuredClone(fixture),[a,b]=data.listings;
+  const manual='jameel-2026-12-29',category='anlagen-2026-12-29';
+  a.research=[manual,category];
+  b.research=[category];
+  a.comparison={id:'erstes-mal',label:'Test',code:'AA-01'};
+  a.alternativeSources=[{title:'Zweitanzeige',url:'https://example.com/123457'}];
+  assert.deepEqual(validateData(data),[]);
+  assert.equal(researchLabel(manual),'29.12.2026 · Jameel manuell');
+  assert.equal(researchLabel(category),'29.12.2026 · Wohnanlagen & Hotels');
+  const find=f=>selectListings(data.listings,f);
+  assert.deepEqual(find({research:manual}),[a]);
+  assert.equal(find({research:category}).length,2);
+  assert.deepEqual(find({comparison:'erstes-mal',research:category,features:['balcony'],areaMin:80}),[a]);
+  assert.deepEqual(find({research:manual,areaMin:81}),[]);
+  assert.deepEqual(find({query:'jameel manuell 29.12.2026'}),[a]);
+  assert.deepEqual(find({query:'123457'}),[a]);
+  assert.deepEqual(find({research:'jameel-2026-12-28'}),[]);
+  assert.equal(commentTerm(a.id),commentTerm(fixture.listings[0].id));
+});
+test('invalid, duplicated and impossible dated searches are refused',()=>{
+  const d=structuredClone(fixture), item='whirlpool-2026-12-29';
+  for(const v of ['luxus-2026-02-29','other-2026-12-29','anlagen-2026-13-01','jameel-29.12.2026','constructor-2026-01-01',null,3]){
+    assert.equal(researchLabel(v),'');
+    d.listings[0].research=[v];
+    assert.ok(validateData(d).some(x=>x.includes('Suchmarkierung')));
+  }
+  for(const x of [[item,item],null,item]) {
+    d.listings[0].research=x;
+    assert.ok(validateData(d).some(x=>x.includes('Suchmarkierung')));
+  }
+});
+test('a defective Jacuzzi and the name of a search are not evidence of a working private whirlpool',()=>{
+  const a=structuredClone(fixture.listings[0]);
+  a.research=['whirlpool-2026-12-29'];
+  a.photos=[{alt:'Eckbadewanne mit defektem Jacuzzi'}];
+  a.features=['Badewanne','Jacuzzi funktioniert nicht','Hydromassage außer Betrieb','Whirlpool defekt','Whirlpool im Spa'];
+  assert.ok(featuresOf(a).has('tub'));
+  assert.deepEqual(selectListings([a],{features:['whirlpool']}),[]);
+});
+
+test('a gallery title is optional and can only point to a validated source',()=>{
+  const d=structuredClone(fixture);
+  const site={url:'https://example.com/gallery',title:'Anlage und Fotos',gallery:'Blick auf den Innenhof'};
+  d.listings[0].neighborhood.sources=[site];
+  assert.deepEqual(validateData(d),[]);
+  site.gallery=' ';
+  assert.ok(validateData(d).some(x=>x.includes('Galerietitel')));
+  site.url='javascript:alert(1)';
+  assert.ok(validateData(d).some(x=>x.includes('Umgebungsquelle')));
+});
+
+test('district aliases share one filter and plural sauna facilities match',()=>{
+  const [a,b]=structuredClone(fixture.listings);
+  a.district='Bugibba · Küste';
+  a.features=['Zwei Saunen und Schwimmbecken im Sportclub'];
+  b.district='Pace Ville · St. Julian’s';
+  assert.deepEqual(selectListings([a,b],{district:'Buġibba',features:['sauna']}),[a]);
+  assert.deepEqual(selectListings([a,b],{district:'Paceville'}),[b]);
+});
+
+test('bath previews are scoped to bathtub selections and do not change the result set or photo order',()=>{
+  for (const f of [{research:'whirlpool-2026-12-29'},{comparison:'whirlpool-2026-12-27'},...['free','tub','whirlpool','double','large'].map(k=>({features:[k]}))]) assert.equal(canPreviewBaths(f),true);
+  for (const f of [{},{research:'jameel-2026-12-29'},{features:['pool','gym']},{photos:'bad'}]) assert.equal(canPreviewBaths(f),false);
+  const l=structuredClone(fixture.listings[0]);
+  l.photos.push({alt:'Bad mit Whirlpoolwanne am Fenster'});
+  const before=structuredClone(l.photos);
+  assert.equal(spaPhoto(l),before.length-1);
+  assert.deepEqual(selectListings([l],{features:['whirlpool'],photos:'bad'}),[l]);
+  assert.deepEqual(before,l.photos);
+  assert.equal(spaPhoto({photos:[{alt:'Küche'}]}),-1);
+});
