@@ -1,9 +1,37 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {memoryStore} from '../scripts/local-db.mjs'
-import {serve} from '../worker/feedback.mjs'
+import worker, {serve} from '../worker/feedback.mjs'
 const hostname='https://api.example.test/feedback'
 const origin='https://xripture.github.io'
+
+test('Old links keep the listing and filters on GitHub Pages, never authentication parameters', async()=>{
+  const request = (path,method='GET')=>worker.fetch(new Request(new URL(path,hostname),{method}),{})
+  for (const path of ['/','/index.html']) {
+    const r=await request(path+'?wohnung=ql-41892&insel=Malta&search=St%20Paul&priceMax=2000&token=private&next=https://example.com')
+    assert.equal(r.status,302)
+    assert.equal(r.headers.get('location'),origin+'/RoLingStays/?wohnung=ql-41892&insel=Malta&search=St+Paul&priceMax=2000')
+    assert.equal(r.headers.get('referrer-policy'),'no-referrer')
+    assert.equal((await request(path,'HEAD')).headers.get('location'),origin+'/RoLingStays/')
+    assert.equal((await request(path,'POST')).status,405)
+  }
+  for (const path of ['/data/listings.json','/app.mjs','/assets/mark.svg','/feedback.mjs','/.openai/hosting.json']) {
+    assert.equal((await request(path)).status,404)
+  }
+})
+
+test('The Pages origin can reach the API. A login is required for comments.', async()=>{
+  const {DB,sql}=memoryStore()
+  try {
+    const env={DB,PROFILE_PIN:crypto.randomUUID()}
+    const send=(method,body)=>worker.fetch(new Request(hostname,{method,headers:{Origin:origin,'Content-Type':'text/plain'},body}),env)
+    const status=await send('GET')
+    assert.equal(status.headers.get('access-control-allow-origin'),origin)
+    assert.deepEqual(await status.json(),{service:'RoLingStays',ready:true})
+    assert.equal((await send('OPTIONS')).status,204)
+    assert.equal((await send('POST',JSON.stringify({action:'state',home:'board'}))).status,401)
+  } finally { sql.close() }
+})
 
 function isolate() {
   const {DB,sql}=memoryStore()

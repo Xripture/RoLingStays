@@ -2,6 +2,37 @@ const USERS = ['Jameel', 'Sophia']
 const MOODS = ['love', 'maybe', 'no']
 const SYMBOLS = ['heart', 'like', 'think', 'fire']
 const allowedOrigin = 'https://xripture.github.io'
+const collection = new URL('/RoLingStays/', allowedOrigin)
+const linkFields = new Set([
+  'wohnung','search','vergleich','auswahl','bilder','land','insel','city','district',
+  'portal','jameel','sophia','untervermietung','alternatives','status','type',
+  'currency','mood','features','sort','priceMin','priceMax','areaMin','areaMax',
+  'bedroomsMin','bedroomsMax','roomsMin','roomsMax'
+])
+
+// Keep bookmarks from the original host working without copying unrelated
+// query parameters (for example, login credentials) onto the public URL.
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url)
+    if (url.pathname === '/feedback') return serve(request, env)
+    if (url.pathname !== '/' && url.pathname !== '/index.html') {
+      return new Response(null, {status:404})
+    }
+    if (!['GET', 'HEAD'].includes(request.method)) {
+      return new Response(null, {status:405, headers:{Allow:'GET, HEAD'}})
+    }
+    const target = new URL(collection)
+    for (const [k,v] of url.searchParams) {
+      if (linkFields.has(k)) target.searchParams.append(k,v)
+    }
+    return new Response(null, {status:302, headers:{
+      Location:target.href, 'Referrer-Policy':'no-referrer',
+      'Cache-Control':'no-store', 'X-Robots-Tag':'noindex, nofollow'
+    }})
+  }
+}
+
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 const homeId = /^(?:board|[a-z0-9]+(?:-[a-z0-9]+)+)$/
 const member = (list, s) => typeof s === 'string' && list.includes(s)

@@ -1,6 +1,6 @@
 # RoLingStays
 
-Maintain the German-language collection for Jameel and Sophia. The private GitHub repository is `Xripture/RoLingStays`. The running Site uses the project in `.openai/hosting.json`. Never change visibility or send invitations unless requested. Do not edit LeMeeLaPlace, its data, or its feedback service.
+Maintain the German-language collection for Jameel and Sophia in `Xripture/RoLingStays`. GitHub Pages hosts the website. The project in `.openai/hosting.json` runs the feedback service and redirects old links. Never change visibility or send invitations unless requested. Do not edit LeMeeLaPlace, its data, or its feedback service.
 
 ## Collection
 
@@ -18,4 +18,5 @@ Maintain the German-language collection for Jameel and Sophia. The private GitHu
 - Static HTML, CSS and browser modules use relative paths. Keep module and asset version parameters in sync. Use safe DOM nodes and textContent for all listing and user content.
 - Keep login secrets in the hosting environment. Never commit PINs, session tokens, production comments, user data or local databases. Preserve the profile names, per-author ratings and existing messages. Use additive database migrations.
 - Test with Node 22.13+ or 24. Run `node scripts/validate.mjs`, `node --test`, `node scripts/build.mjs` and `node --check dist/server/index.js`. Check both mobile and desktop, galleries, maps, login, filtering and comparison.
-- Keep GitHub and the Site sources in sync. Verify the expected branch head and use a fast-forward update. A GitHub commit alone does not update the Site. Build and publish to the existing project and verify the deployment. Report the real URL, e.g. `https://rolingstays.jrossow69129.chatgpt.site/?wohnung=ql-41892`, only after success.
+- Check the expected branch head and use a fast-forward update. GitHub Pages serves `main` from `/(root)` with `.nojekyll`. Verify the live collection and direct links under `https://xripture.github.io/RoLingStays/` after publication. Use links such as `https://xripture.github.io/RoLingStays/?wohnung=ql-41892`.
+- Keep the service source in sync when editing the Worker. Build and deploy the API separately to the existing project. Keep website files out of the Worker bundle. Verify the GitHub Pages origin can reach `/feedback`, logged-out visitors cannot read contributions, and old bookmarks redirect to Pages.

@@ -1,6 +1,6 @@
 # RoLingStays
 
-[Sammlung öffnen](https://rolingstays.jrossow69129.chatgpt.site/) · [Kurzzeitvermietung im Inserat](https://rolingstays.jrossow69129.chatgpt.site/?untervermietung=tourist) · [Hauptinsel](https://rolingstays.jrossow69129.chatgpt.site/?insel=Malta) · [Gozo](https://rolingstays.jrossow69129.chatgpt.site/?insel=Gozo)
+[Sammlung öffnen](https://xripture.github.io/RoLingStays/) · [Kurzzeitvermietung im Inserat](https://xripture.github.io/RoLingStays/?untervermietung=tourist) · [Hauptinsel](https://xripture.github.io/RoLingStays/?insel=Malta) · [Gozo](https://xripture.github.io/RoLingStays/?insel=Gozo)
 
 Jameel und Sophia vergleichen Mietangebote auf Malta. Mit jedem Profil lassen sich Wohnungen getrennt bewerten und gemeinsam besprechen. Die Kommentare, Reaktionen und Bewertungen liegen in einer eigenen Datenbank. Die Auswahl im Vergleich bleibt im jeweiligen Tab.
 
@@ -41,8 +41,12 @@ node scripts/serve.mjs
 
 ## Veröffentlichung und Daten
 
-`node scripts/build.mjs` erzeugt `dist/client`, den Worker unter `dist/server/index.js` und die Hosting-Konfiguration mit Datenbankmigrationen. Der Worker verarbeitet `/feedback` mit der D1-Bindung `DB` und dem geheimen Wert `PROFILE_PIN`. Das Zugriffsrecht für die gehostete Website und die Profilanmeldung innerhalb der Seite sind getrennt. Beide Profile benutzen dasselbe Passwort. Die Profilwahl dient der Zuordnung von Beiträgen und belegt keine persönliche Identität.
+GitHub Pages veröffentlicht die [Sammlung](https://xripture.github.io/RoLingStays/) direkt aus dem Stammverzeichnis von `main` (`/(root)`). Die Website benötigt keinen Build. Alle Pfade zu Fotos, Daten und Modulen sind relativ zum Projekt. Mit einem [Direktlink](https://xripture.github.io/RoLingStays/?wohnung=ql-41892) lässt sich eine Wohnung ohne Anmeldung öffnen.
 
-GitHub enthält die geprüften Quelldateien. Die gehostete Version wird als eigener Schritt über das verbundene Site-Projekt bereitgestellt. Die Inseratfotos sind als lokale WebP-Dateien mit Quellenlink und Bildbeschreibung gespeichert. Eine gesonderte Freigabe für ihre öffentliche Weiterverwendung ist nicht belegt. Für die Aufnahmen aus der Umgebung gelten die jeweils verlinkten Lizenzen.
+Für Anmeldung, Kommentare, Reaktionen und Bewertungen läuft ein separater Dienst. `node scripts/build.mjs` erzeugt nur den Worker unter `dist/server/index.js` und die Konfiguration mit den Datenbankmigrationen. Änderungen an diesem Dienst benötigen eine eigene Veröffentlichung im bestehenden Site-Projekt. Dessen frühere Startseite leitet mit Wohnung und Filtern zu GitHub Pages weiter.
+
+Der Dienst verwendet die D1-Bindung `DB` und das serverseitige Geheimnis `PROFILE_PIN`. Beiträge und Bewertungen werden erst nach der Anmeldung ausgeliefert. Die beiden Profile teilen sich ein Passwort. Wer dieses kennt, kann beide Profile verwenden. Beim ersten Aufruf der neuen Adresse ist eine erneute Anmeldung nötig.
+
+Die Inseratfotos sind als lokale WebP-Dateien mit Quellenlink und Bildbeschreibung gespeichert. Eine gesonderte Freigabe für ihre öffentliche Weiterverwendung ist nicht belegt. Für die Aufnahmen aus der Umgebung gelten die jeweils verlinkten Lizenzen.
 
 [Pflegeanleitung](AGENTS.md) · [Datenformat](docs/DATA_FORMAT.md)
