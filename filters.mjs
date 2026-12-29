@@ -1,5 +1,5 @@
-import {canPreviewBaths, FEATURES, MOODS, PROFILES, RESEARCH, SUBLETTING_FILTERS, VOTE_LABELS, STATUS, displayCity, districtOf, formatNumber, indexListing, needsRatings, ranges, researchLabel, selectListings} from './model.mjs?v=20261229-mt4';
-import {$, button, el, icon, show} from './ui.mjs?v=20261229-mt4';
+import {canPreviewBaths, FEATURES, MOODS, PROFILES, RESEARCH, SUBLETTING_FILTERS, VOTE_LABELS, STATUS, displayCity, districtOf, formatNumber, indexListing, needsRatings, ranges, researchLabel, selectListings} from './model.mjs?v=20261229-mt5';
+import {$, button, el, icon, show} from './ui.mjs?v=20261229-mt5';
 
 const quick = ['sea','terrace','balcony','ac','pool','duplex'];
 const featureSets = [

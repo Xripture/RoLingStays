@@ -1,9 +1,9 @@
-import {FEATURES,PROFILES,RATINGS,VOTE_LABELS,STATUS,SUBLETTING,displayCity,districtOf,filteredPrice,formatDate,formatNumber,formatPrice,indexListing,
-  pricePeriod,researchLabel,safeGoogleMapsEmbedUrl,safeGoogleMapsUrl,safeUrl,spaPhoto,validateData} from './model.mjs?v=20261229-mt4';
-import {$,button,closeButton,el,external,icon,iconButton,label,read,save,setupUI,show,toast} from './ui.mjs?v=20261229-mt4';
-import {createFeedback,moodIcons} from './feedback.mjs?v=20261229-mt4';
-import {createFilters} from './filters.mjs?v=20261229-mt4';
-import {cardMedia,collage,coverIndex,image,openGrid,openLarge,setupPhotos} from './photos.mjs?v=20261229-mt4';
+import {FEATURES,PROFILES,RATINGS,DISPLAY_VOTE_LABELS,voteValue,STATUS,SUBLETTING,displayCity,districtOf,filteredPrice,formatDate,formatNumber,formatPrice,indexListing,
+  pricePeriod,researchLabel,safeGoogleMapsEmbedUrl,safeGoogleMapsUrl,safeUrl,spaPhoto,validateData} from './model.mjs?v=20261229-mt5';
+import {$,button,closeButton,el,external,icon,iconButton,label,read,save,setupUI,show,toast} from './ui.mjs?v=20261229-mt5';
+import {createFeedback,moodIcons} from './feedback.mjs?v=20261229-mt5';
+import {createFilters} from './filters.mjs?v=20261229-mt5';
+import {cardMedia,collage,coverIndex,image,openGrid,openLarge,setupPhotos} from './photos.mjs?v=20261229-mt5';
 
 const detail=$('detail'), grid=$('listing-grid');
 const byId=new Map(), cards=new Map();
@@ -188,14 +188,14 @@ function renderComparison() {
 }
 function renderVote(cell) {
   const {home,profile}=cell.dataset;
-  const rating=feedback.ratings.get(home)?.[profile]?.rating;
-  const value=feedback.user() ? (rating||'unrated') : 'hidden';
+  const vote=feedback.ratings.get(home)?.[profile];
+  const value=feedback.user() ? voteValue(vote) : 'hidden';
   if (cell.dataset.value===value) return;
   cell.dataset.value=value;
   if (value==='hidden') cell.replaceChildren();
   else {
-    const badge=el('span','vote-label '+value,VOTE_LABELS[value]);
-    if (rating) badge.prepend(icon(moodIcons[value]));
+    const badge=el('span','vote-label '+value,DISPLAY_VOTE_LABELS[value]);
+    if (vote?.rating) badge.prepend(icon(moodIcons[value]));
     cell.replaceChildren(badge);
   }
 }
@@ -272,7 +272,7 @@ function updateCard(l,{rate,status,count}) {
     rate.replaceChildren(icon(moodIcons[rating]||'heart'));
     label(rate,(rating?'Meine Bewertung ändern · '+RATINGS[rating]:'Bewerten')+' · '+l.title);
   }
-  const signature=PROFILES.map(name=>votes?.[name]?.rating||'').join('/');
+  const signature=PROFILES.map(name=>voteValue(votes?.[name])).join('/');
   if (status.dataset.votes!==signature) {
     status.dataset.votes=signature;
     status.hidden=!votes;
@@ -280,14 +280,18 @@ function updateCard(l,{rate,status,count}) {
     if (votes) {
       const labels=[];
       for(const name of PROFILES) {
-        const value=votes[name]?.rating || 'unrated';
+        const value=voteValue(votes[name]);
         const tag=el('span','card-vote '+value);
         tag.append(name[0],el('span','name-tail',name.slice(1)));
-        tag.append(value==='unrated' ? el('span','pending-vote','…') : icon(moodIcons[value]));
+        if (value==='withheld') tag.append(icon('lock'));
+        else if (value==='unrated') tag.append(el('span','pending-vote','…'));
+        else tag.append(icon(moodIcons[value]));
         status.append(tag);
-        labels.push(name+' · '+VOTE_LABELS[value]);
+        labels.push(name+' · '+DISPLAY_VOTE_LABELS[value]);
       }
       label(status,labels.join(', ')+' · Bewertungen öffnen');
+    } else {
+      label(status,'Bewertungen öffnen');
     }
   }
   if(count.dataset.value!==String(total)) {

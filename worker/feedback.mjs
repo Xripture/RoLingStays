@@ -147,7 +147,14 @@ export async function serve(request, env) {
       stmt('SELECT id,author,body,created,edited FROM comments WHERE home=? ORDER BY created,id',home)
     ])
     // Requests without individual mode receive just the caller’s own votes.
-    const ratings=input.ratingMode==='individual' ? rs.results : rs.results.filter(row=>row.author===user)
+    const ownRatings = rs.results.filter(row => row.author === user)
+    let ratings = ownRatings
+    if (input.ratingMode === 'individual') {
+      const ratedHomes = new Set(ownRatings.map(row => row.home))
+      ratings = rs.results.map(row => ratedHomes.has(row.home)
+        ? row
+        : {home:row.home, author:row.author, withheld:true})
+    }
     return send({name:user,home,ratingMode:'individual',ratings,counts:counts.results,reactions:reactions.results,comments:comments.results})
   } catch { return fail('service',503) }
 }

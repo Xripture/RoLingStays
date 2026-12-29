@@ -1,5 +1,5 @@
-import {groupRatings,PROFILES,RATINGS,VOTE_LABELS} from './model.mjs?v=20261229-mt4';
-import {$, el, button, iconButton, icon, read, save, show, toast} from './ui.mjs?v=20261229-mt4';
+import {groupRatings,PROFILES,RATINGS,DISPLAY_VOTE_LABELS,voteValue} from './model.mjs?v=20261229-mt5';
+import {$, el, button, iconButton, icon, read, save, show, toast} from './ui.mjs?v=20261229-mt5';
 
 const service = location.hostname === 'xripture.github.io'
   ? 'https://rolingstays.jrossow69129.chatgpt.site/feedback' : '/feedback';
@@ -63,7 +63,7 @@ export function createFeedback(onChange) {
   function apply(next) {
     const before = user();
     state = next;
-    ratings = groupRatings(next?.ratings);
+    ratings = groupRatings(next?.ratings,next?.name);
     counts = new Map((next?.counts || []).map(r=>[r.home,r.count]));
     connection(false);
     renderAccount();
@@ -214,7 +214,7 @@ export function createFeedback(onChange) {
         mine.append(reset);
       } else mine.append(el('span','vote-empty small muted','Noch offen'));
     } else {
-      mine.append(el('p','muted small','Melde dich an, um deine Stimme abzugeben und beide Bewertungen zu sehen.'));
+      mine.append(el('p','muted small','Melde dich an, um diese Wohnung zu bewerten.'));
     }
     const choices = el('div','rating-options');
     choices.setAttribute('role','group');
@@ -233,9 +233,9 @@ export function createFeedback(onChange) {
       const other=votes?.[partner];
       const foot=el('div','vote-person partner');
       foot.append(avatar(partner),el('strong','',partner));
-      const value=other?.rating || 'unrated';
-      const status=el('span','vote-label '+value,VOTE_LABELS[value]);
-      if(other) {
+      const value=voteValue(other);
+      const status=el('span','vote-label '+value,DISPLAY_VOTE_LABELS[value]);
+      if(other?.rating) {
         status.prepend(icon(moodIcons[value]));
         status.title='Bewertet am '+date.format(other.updated);
       }

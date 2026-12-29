@@ -54,7 +54,7 @@ test('Two independent votes with shared feedback, per-author edit and reaction p
   const send=(token,action,args={},code=200)=>req({token,action,home,...args},code)
   assert.equal((await send(a,'state')).ratings.length,0)
   await send(a,'rate',{rating:'love'})
-  assert.equal((await send(b,'state')).ratings[0].author,'Jameel')
+  assert.deepEqual((await send(b,'state')).ratings,[{home,author:'Jameel',withheld:true}])
   const votes=state=>state.ratings.map(r=>[r.author,r.rating])
   assert.deepEqual(votes(await send(b,'rate',{rating:'maybe'})),[['Jameel','love'],['Sophia','maybe']])
   assert.deepEqual(votes(await send(a,'state')),[['Jameel','love'],['Sophia','maybe']])
@@ -80,8 +80,9 @@ test('Two independent votes with shared feedback, per-author edit and reaction p
   await send(a,'delete',{id})
   assert.equal((await send(b,'state')).reactions.length,1)
   await send(a,'react',{symbol:'heart',active:false})
-  assert.deepEqual(votes(await send(b,'rate',{rating:null})),[['Jameel','no']])
-  assert.deepEqual(votes(await send(b,'rate',{rating:null})),[['Jameel','no']])
+  assert.deepEqual((await send(b,'rate',{rating:null})).ratings,[{home,author:'Jameel',withheld:true}])
+  assert.deepEqual((await send(b,'rate',{rating:null})).ratings,[{home,author:'Jameel',withheld:true}])
+  assert.deepEqual(votes(await send(a,'state')),[['Jameel','no']])
   assert.equal((await send(a,'rate',{rating:null})).ratings.length,0)
   assert.equal((await send(b,'state')).reactions.length,0)
   await send(a,'logout')
@@ -102,8 +103,29 @@ test('A second device sees both votes and can reset only its active profile', as
   assert.deepEqual(before.ratings.map(r=>r.rating),['love','maybe'])
   await req({token:second,home,action:'rate',rating:null})
   const after=await req({token:first,home,action:'state'})
-  assert.deepEqual(after.ratings.map(r=>r.author),['Jameel'])
+  assert.deepEqual(after.ratings,[{home,author:'Jameel',withheld:true}])
   sql.close()
+})
+test('Sophia’s rating stays masked in collection, board and mutation responses until Jameel rates the same home',async()=>{
+  const {sql,login,req}=isolate()
+  try {
+    const sophia=await login('Sophia'), jameel=await login('Jameel')
+    const home='malta-test-one', elsewhere='malta-test-two'
+    await req({token:jameel,action:'rate',home:elsewhere,rating:'love'})
+    const hidden={home,author:'Sophia',withheld:true}
+    for (const rating of ['love','maybe','no']) {
+      await req({token:sophia,action:'rate',home,rating})
+      for(const context of ['',home,elsewhere,'board']){
+        const state=await req({token:jameel,home:context,action:'state',name:'Sophia'})
+        assert.deepEqual(state.ratings.find(row=>row.home===home),hidden)
+      }
+    }
+    const response=await req({token:jameel,action:'react',home,symbol:'like',target:'',active:true})
+    assert.deepEqual(response.ratings.find(row=>row.home===home),hidden)
+    const revealed=await req({token:jameel,action:'rate',home,rating:'maybe'})
+    assert.deepEqual(revealed.ratings.filter(row=>row.home===home).map(row=>row.rating),['maybe','no'])
+    assert.deepEqual((await req({token:jameel,action:'rate',home,rating:null})).ratings.find(row=>row.home===home),hidden)
+  } finally {sql.close()}
 })
 test('Origin constraints, empty input, expired or missing sessions, and rate limiting',async()=>{
   const {req,sql,pin,login}=isolate()

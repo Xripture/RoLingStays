@@ -160,6 +160,22 @@ test('versioned imports have one revision and the client contains no legacy comm
   }
 });
 
+test('Filters use participation without revealing the value of a withheld vote',()=>{
+  for (const [viewer,partner] of [['Jameel','Sophia'],['Sophia','Jameel']]) {
+    for(const row of [{withheld:true},...Object.keys(RATINGS).map(rating=>({rating,updated:100}))]) {
+      const hidden={home:'apartment-a',author:partner,withheld:true};
+      const votes=groupRatings([{home:hidden.home,author:partner,...row}],viewer).get(hidden.home);
+      assert.deepEqual(votes[partner],hidden);
+      for(const choice of ['love','maybe','no','unrated']) {
+        assert.equal(matchesRatings(votes,{[partner.toLowerCase()]:choice},viewer),false);
+      }
+      for (const [mood,result] of Object.entries({pending:true,todo:true,unrated:false,different:false,keep:false,mine:false,love:false,maybe:false,no:false})) {
+        assert.equal(matchesRatings(votes,{mood},viewer),result);
+      }
+    }
+  }
+});
+
 test('dated searches can overlap, keep the original comparison and find secondary listing numbers',()=>{
   const data=structuredClone(fixture),[a,b]=data.listings;
   const manual='jameel-2026-12-29',category='anlagen-2026-12-29';

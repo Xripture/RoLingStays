@@ -130,29 +130,36 @@ export function validateData(data) {
 export const PROFILES = Object.freeze(['Jameel','Sophia']);
 export const RATINGS = Object.freeze({love:'Gefällt mir sehr', maybe:'Mittelmäßig', no:'Gefällt mir nicht'});
 export const VOTE_LABELS = Object.freeze({love:'Favorit', maybe:'Mittelmäßig', no:'Abgelehnt',unrated:'Noch offen'});
+export const DISPLAY_VOTE_LABELS = Object.freeze({...VOTE_LABELS, withheld:'Erst selbst bewerten'});
+export function voteValue(vote) {
+  return vote?.withheld ? 'withheld' : vote?.rating || 'unrated';
+}
 export const MOODS = Object.freeze({
   love:'Gefällt uns beiden', different:'Unterschiedlich bewertet', pending:'Eine Stimme fehlt',
   mine:'Meine Favoriten', todo:'Von mir unbewertet', keep:'Ohne Ablehnung',
   unrated:'Beide unbewertet', maybe:'Beide mittelmäßig', no:'Beide abgelehnt'
 });
-export function groupRatings(rows=[]) {
+export function groupRatings(rows=[],viewer) {
   const byHome=new Map();
+  const ratedHomes = viewer && new Set(rows.filter(row =>
+    row.author===viewer && Object.hasOwn(RATINGS,row.rating)).map(row=>row.home));
   for (const row of rows) {
-    if (!PROFILES.includes(row.author) || !Object.hasOwn(RATINGS,row.rating)) continue;
+    if (!PROFILES.includes(row.author) || (!row.withheld && !Object.hasOwn(RATINGS,row.rating))) continue;
     if (!byHome.has(row.home)) byHome.set(row.home,{});
-    byHome.get(row.home)[row.author]=row;
+    byHome.get(row.home)[row.author] = row.withheld || (ratedHomes && !ratedHomes.has(row.home))
+      ? {home:row.home,author:row.author,withheld:true} : row;
   }
   return byHome;
 }
 export const needsRatings=f=>!!(f.mood || f.jameel || f.sophia);
 export function matchesRatings(votes={},f={},viewer) {
-  const a=votes.Jameel?.rating || 'unrated';
-  const b=votes.Sophia?.rating || 'unrated';
+  const a=voteValue(votes.Jameel);
+  const b=voteValue(votes.Sophia);
   if ((f.jameel && a!==f.jameel) || (f.sophia && b!==f.sophia)) return false;
   switch (f.mood) {
-    case 'different': return a!=='unrated' && b!=='unrated' && a!==b;
+    case 'different': return Object.hasOwn(RATINGS,a) && Object.hasOwn(RATINGS,b) && a!==b;
     case 'pending': return (a==='unrated') !== (b==='unrated');
-    case 'keep': return a!=='no' && b!=='no';
+    case 'keep': return a!=='withheld' && b!=='withheld' && a!=='no' && b!=='no';
     case 'mine': return votes[viewer]?.rating==='love';
     case 'todo': return PROFILES.includes(viewer) && !votes[viewer];
     default: return !f.mood || (a===f.mood && b===f.mood);

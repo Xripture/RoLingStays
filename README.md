@@ -24,7 +24,7 @@ Die [Tourismuszahlen des NSO](https://nso.gov.mt/wp-content/uploads/NR-182-2026_
 
 - Orte und Stichwörter eingeben. Die Suche erkennt auch Schreibweisen wie `Gzira`, `St Julians` oder `Vittoriosa`.
 - Mit **Untervermietung** die Beleglage filtern. Unter **Alle Filter** lassen sich Insel, Anbieter, Schlafzimmer, Fläche und Merkmale kombinieren. Der Link in der Adresszeile enthält die Auswahl.
-- Zwei oder drei Wohnungen mit dem Vergleichssymbol markieren. Über das Herz oder die Detailansicht eine persönliche Bewertung abgeben. Unter **Austausch** gibt es einen gemeinsamen Gesprächsbereich.
+- Zwei oder drei Wohnungen mit dem Vergleichssymbol markieren. Über das Herz oder die Detailansicht eine persönliche Bewertung abgeben. Erst danach siehst du bei dieser Wohnung, wie das andere Profil abgestimmt hat. Setzt du deine Stimme zurück, wird die andere wieder verdeckt. Unter **Austausch** gibt es einen gemeinsamen Gesprächsbereich.
 - **Hinzufügen** bereitet einen Auftrag für den Import einer Anzeige vor. Das Formular speichert keine Wohnung selbst.
 
 ## Lokal ausführen
